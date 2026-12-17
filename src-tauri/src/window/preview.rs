@@ -250,7 +250,7 @@ pub fn build_clipboard_preview_window(app: &AppHandle) -> Result<()> {
         return Ok(());
     }
 
-    WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         CLIPBOARD_PREVIEW_WINDOW_LABEL,
         WebviewUrl::App("index.html/#/preview".into()),
@@ -268,9 +268,14 @@ pub fn build_clipboard_preview_window(app: &AppHandle) -> Result<()> {
     .focused(false)
     .focusable(false)
     .disable_drag_drop_handler()
-    .visible(false)
-    .build()
-    .map_err(|err| anyhow::anyhow!("build clipboard preview window: {err}"))?;
+    .visible(false);
+
+    #[cfg(target_os = "windows")]
+    let builder = super::windows::share_webview_environment(app, builder);
+
+    builder
+        .build()
+        .map_err(|err| anyhow::anyhow!("build clipboard preview window: {err}"))?;
 
     Ok(())
 }

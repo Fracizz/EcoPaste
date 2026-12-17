@@ -1,8 +1,8 @@
 //! Windows 窗口管理：剪贴板窗口默认不可聚焦，输入控件编辑期间临时恢复可聚焦。
 
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager, WebviewWindowBuilder, Wry};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
 
@@ -11,6 +11,46 @@ use crate::core::Result;
 use crate::{keyboard, mouse};
 
 static PRE_EDIT_FOREGROUND_HWND: Mutex<Option<isize>> = Mutex::new(None);
+
+/// 跨线程转交 COM 对象的包装，供主线程取出 WebView2 environment 后交回建窗线程。
+struct SendOnMove<T>(T);
+
+// SAFETY: 接收线程只把对象移动进窗口 builder，不调用任何 COM 方法；
+// 实际使用发生在 Tauri 派发回主线程的建窗闭包里。
+unsafe impl<T> Send for SendOnMove<T> {}
+
+/// 让按需创建的窗口复用常驻剪贴板窗口的 WebView2 environment。
+///
+/// 默认每次建窗都会新建 environment 并绑定磁盘上最新的 WebView2 Runtime。应用常驻期间
+/// Runtime 被自动更新后，新旧版本不能共用同一用户数据目录，WebView 会创建失败；而 Tauri 的
+/// `build` 仍返回成功，留下取不到句柄的空壳窗口，直到重启应用都无法恢复。
+///
+/// 取不到 environment 时退回默认行为，不阻断建窗。
+pub fn share_webview_environment<'a>(
+    app_handle: &AppHandle,
+    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    let Some(window) = app_handle.get_webview_window(CLIPBOARD_WINDOW_LABEL) else {
+        log::warn!("clipboard window missing, build window with a new webview environment");
+        return builder;
+    };
+
+    let (tx, rx) = mpsc::channel();
+    if let Err(err) = window.with_webview(move |webview| {
+        let _ = tx.send(SendOnMove(webview.environment()));
+    }) {
+        log::warn!("access clipboard webview environment failed: {err}");
+        return builder;
+    }
+
+    match rx.recv() {
+        Ok(SendOnMove(environment)) => builder.with_environment(environment),
+        Err(err) => {
+            log::warn!("receive clipboard webview environment failed: {err}");
+            builder
+        }
+    }
+}
 
 pub fn show_window(app_handle: &AppHandle, label: &str) -> Result<()> {
     let window = get_window(app_handle, label)?;

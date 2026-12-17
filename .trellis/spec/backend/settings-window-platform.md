@@ -233,6 +233,14 @@ keyboard and mouse hooks while the clipboard window is visible:
   allowed.
 - Hiding the clipboard window disables hooks and hides context menus.
 
+Every `WebviewWindowBuilder` used at runtime must pass through
+`window::windows::share_webview_environment` before `build()`. A new WebView2
+environment binds to the newest installed Runtime, which cannot share the user
+data folder with an older Runtime still running in the process. After a
+background Runtime update the webview fails to create while `build()` still
+returns `Ok`, leaving a registered window whose `hwnd()` returns
+`the underlying handle is not available` until the app restarts.
+
 React code uses `useKeyboardEvent` so components do not need to know whether the
 event came from the browser or Rust.
 

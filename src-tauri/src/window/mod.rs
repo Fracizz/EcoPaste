@@ -295,6 +295,9 @@ pub fn build_preference_window(app_handle: &AppHandle) -> Result<()> {
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
+    #[cfg(target_os = "windows")]
+    let builder = windows::share_webview_environment(app_handle, builder);
+
     builder
         .build()
         .map_err(|err| anyhow::anyhow!("build preference window: {err}"))?;
@@ -331,6 +334,9 @@ pub fn build_update_window(app_handle: &AppHandle) -> Result<()> {
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
+    #[cfg(target_os = "windows")]
+    let builder = windows::share_webview_environment(app_handle, builder);
+
     builder
         .build()
         .map_err(|err| anyhow::anyhow!("build update window: {err}"))?;
@@ -347,7 +353,7 @@ pub fn build_onboarding_window(app_handle: &AppHandle) -> Result<()> {
         return Ok(());
     }
 
-    WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app_handle,
         ONBOARDING_WINDOW_LABEL,
         WebviewUrl::App("index.html/#/onboarding".into()),
@@ -361,9 +367,14 @@ pub fn build_onboarding_window(app_handle: &AppHandle) -> Result<()> {
     .transparent(true)
     .accept_first_mouse(true)
     .disable_drag_drop_handler()
-    .visible(false)
-    .build()
-    .map_err(|err| anyhow::anyhow!("build onboarding window: {err}"))?;
+    .visible(false);
+
+    #[cfg(target_os = "windows")]
+    let builder = windows::share_webview_environment(app_handle, builder);
+
+    builder
+        .build()
+        .map_err(|err| anyhow::anyhow!("build onboarding window: {err}"))?;
 
     Ok(())
 }
